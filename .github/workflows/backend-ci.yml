@@ -21,6 +21,7 @@ jobs:
     env:
       DATABASE_URL: sqlite:///./ci.db
       JWT_SECRET_KEY: ci-only-random-secret-not-for-deployments-123456
+      PYTHONPATH: ${{ github.workspace }}/backend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
