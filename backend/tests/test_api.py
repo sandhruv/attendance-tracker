@@ -94,7 +94,7 @@ def test_batch_sync_deduplicates_and_keeps_good_events(client, employee_headers)
         "locations": [
             first_event,
             first_event,
-            event(datetime.now(timezone.utc) + timedelta(seconds=2), latitude=100),
+            event(datetime.now(timezone.utc) + timedelta(seconds=2), is_mocked=True),
         ],
     }
     response = client.post("/api/v1/attendance/pings/batch", json=payload, headers=employee_headers)
