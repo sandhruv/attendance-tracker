@@ -9,12 +9,12 @@ The repository includes a Render Blueprint at `render.yaml`. It describes a Dock
 3. Before applying the Blueprint, have a Supabase project ready. In Supabase, copy the **Session pooler** connection string and ensure the password is URL-encoded. In the Render Blueprint prompt, set `DATABASE_URL` to that server-side URL, including `sslmode=require`. Do not use a client-side/anon key.
 4. Review the Render web-service plan and price before applying it. Render generates `JWT_SECRET_KEY`; Supabase remains the database provider.
 5. Apply the Blueprint. Render runs `alembic upgrade head` before deploy and checks `/api/v1/health`.
-6. After the first successful deploy, copy the service's HTTPS URL, for example `https://attendtrack-api.onrender.com`.
+6. After the first successful deploy, copy the service's HTTPS URL, currently `https://attendance-tracker-afxg.onrender.com`.
 7. Configure the Android build with that API base URL, including `/api/v1`, for example:
 
    ```powershell
    cd E:\AttendTrack\mobile\android
-   .\gradlew.bat assembleRelease -PATTENDTRACK_API_URL=https://attendtrack-api.onrender.com/api/v1
+   .\gradlew.bat assembleRelease -PATTENDTRACK_API_URL=https://attendance-tracker-afxg.onrender.com/api/v1
    ```
 
    Release signing must be configured with a private release keystore before distributing the APK. Never commit the keystore or its passwords.

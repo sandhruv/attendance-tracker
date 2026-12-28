@@ -2,15 +2,15 @@
 
 ## Toolchain used by the scaffold
 
-Generated with React Native Community CLI and React Native `0.89.1`, React `19.3.0`, Node `24.14.1`, JDK `17.0.20`, Gradle wrapper `9.4.1`, Kotlin `2.3.21`, compile/target SDK `37`, min SDK `24`, and Android Build Tools `37.0.0`. Keep the generated versions paired; change them only after checking React Native's Android compatibility matrix.
+Generated with React Native Community CLI and React Native `0.89.1`, React `19.3.0`, Node `24.14.1`, JDK `17.0.20`, Gradle wrapper `9.4.1`, Kotlin `2.3.21`, compile/target SDK `36`, min SDK `24`, and Android Build Tools `36.0.0`. Keep the generated versions paired; change them only after checking React Native's Android compatibility matrix.
 
-Install Android Studio, Android SDK Platform 37, Build Tools 37.0.0, Platform Tools, an Android 37 emulator image, and the matching NDK only if the generated Gradle build requests it. Set `ANDROID_HOME` to the SDK root and add `platform-tools` to `PATH`. Use JDK 17.
+Install Android Studio, Android SDK Platform 36, Build Tools 36.0.0, Platform Tools, an Android 36 emulator image, and the matching NDK only if the Gradle build requests it. Set `ANDROID_HOME` to the SDK root and add `platform-tools` to `PATH`. Use JDK 17.
 
 In this environment, `ANDROID_HOME` points to `C:\Users\sanka\AppData\Local\Android\Sdk`, but that directory does not currently exist. Therefore no Gradle Android assembly can be verified here until the SDK is installed.
 
 ## API URL
 
-Default emulator URL is `http://10.0.2.2:8000/api/v1`. For a physical device use the developer machine's reachable LAN address and allow the API port through the local firewall. Production must use HTTPS.
+The app defaults to the deployed HTTPS API `https://attendance-tracker-afxg.onrender.com/api/v1`, which works on physical devices. For local Android emulator development, override it with `http://10.0.2.2:8000/api/v1`. For a physical device using a local API, use the developer machine's reachable LAN address and allow the API port through the local firewall.
 
 Override the URL with a Gradle property:
 

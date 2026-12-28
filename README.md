@@ -52,7 +52,7 @@ npm install
 npm start
 ```
 
-Set `ATTENDTRACK_API_URL` in `mobile/android/gradle.properties` or pass it as a Gradle property. The default development URL is `http://10.0.2.2:8000/api/v1` for the Android emulator. Production must use HTTPS. Configure a restricted Google Maps Android API key as documented in [Android setup](docs/ANDROID_SETUP.md).
+The app defaults to the deployed HTTPS API. For local Android emulator development, override `ATTENDTRACK_API_URL` with `http://10.0.2.2:8000/api/v1` in `mobile/android/gradle.properties` or pass it as a Gradle property. Configure a restricted Google Maps Android API key as documented in [Android setup](docs/ANDROID_SETUP.md).
 
 ## Tests and builds
 
