@@ -40,7 +40,7 @@ For Supabase PostgreSQL, set the backend `DATABASE_URL` to a server-side connect
 
 ## Render deployment
 
-The root `render.yaml` Blueprint provisions a FastAPI Docker web service and managed PostgreSQL database on Render, applies Alembic migrations before deploy, and generates a JWT secret. See [Render deployment](docs/RENDER_DEPLOYMENT.md) for deployment steps, mobile API URL configuration, and production cautions. Review Render's plan prices before provisioning; this repository does not create cloud resources automatically.
+The root `render.yaml` Blueprint provisions a FastAPI Docker web service on Render, uses Supabase PostgreSQL via a secret `DATABASE_URL`, applies Alembic migrations before deploy, and generates a JWT secret. See [Render deployment](docs/RENDER_DEPLOYMENT.md) for deployment steps, mobile API URL configuration, and production cautions. Review Render's plan prices before provisioning; this repository does not create cloud resources automatically.
 
 ## Mobile quick start
 

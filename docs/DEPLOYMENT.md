@@ -10,7 +10,7 @@ To use Supabase from Docker, set `DATABASE_URL` in the backend secret environmen
 
 - Deploy FastAPI behind a TLS reverse proxy or managed HTTPS endpoint; never use cleartext mobile traffic.
 - Store JWT and database secrets in a managed secret store, rotate them, and redact them from logs.
-- Use a Supabase runtime pooler sized to application concurrency; run migrations through a direct DB connection where necessary.
+- For Render deployments, use the Supabase Session pooler URL for the API and Alembic migrations; require TLS.
 - Apply reviewed Alembic migrations before serving new app/backend code.
 - Set resource limits, health checks, firewall rules, structured log handling, alerts, and backup/PITR policy.
 - Configure backups and periodically perform a restore test.
