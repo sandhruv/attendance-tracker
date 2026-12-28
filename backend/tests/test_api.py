@@ -1,0 +1,218 @@
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+
+from app.config import settings
+from app.models import User
+
+
+def event(timestamp=None, **extra):
+    return {
+        "client_event_id": str(uuid4()),
+        "latitude": 12.9716,
+        "longitude": 77.5946,
+        "accuracy": 8.5,
+        "timestamp": (timestamp or datetime.now(timezone.utc)).isoformat(),
+        "is_mocked": False,
+        "provider": "test",
+        **extra,
+    }
+
+
+def test_login_is_generic_and_returns_role(client):
+    ok = client.post("/api/v1/auth/login", json={"email": "employee@example.com", "password": "Employee-test-123!"})
+    bad = client.post("/api/v1/auth/login", json={"email": "employee@example.com", "password": "wrong"})
+    assert ok.status_code == 200
+    assert ok.json()["user"]["role"] == "employee"
+    assert "password_hash" not in ok.json()["user"]
+    assert bad.status_code == 401
+    assert bad.json()["detail"] == "Invalid email or password"
+
+
+def test_employee_role_is_enforced(client, employee_headers):
+    response = client.get("/api/v1/hr/active-employees", headers=employee_headers)
+    assert response.status_code == 403
+
+
+def test_checkin_is_idempotent_and_duplicate_active_shift_conflicts(client, employee_headers):
+    payload = event(event_type="check_in")
+    first = client.post("/api/v1/attendance/check-in", json=payload, headers=employee_headers)
+    retry = client.post("/api/v1/attendance/check-in", json=payload, headers=employee_headers)
+    other_event = client.post(
+        "/api/v1/attendance/check-in", json=event(event_type="check_in"), headers=employee_headers
+    )
+    assert first.status_code == 201
+    assert retry.status_code == 201
+    assert first.json()["session_id"] == retry.json()["session_id"]
+    assert other_event.status_code == 409
+
+
+def test_mock_location_and_invalid_coordinates_are_rejected(client, employee_headers):
+    mocked = client.post(
+        "/api/v1/attendance/check-in",
+        json=event(event_type="check_in", is_mocked=True),
+        headers=employee_headers,
+    )
+    invalid = client.post(
+        "/api/v1/attendance/check-in",
+        json=event(event_type="check_in", latitude=95),
+        headers=employee_headers,
+    )
+    assert mocked.status_code == 422
+    assert invalid.status_code == 422
+
+
+def test_checkout_and_retry(client, employee_headers):
+    checked_in = client.post(
+        "/api/v1/attendance/check-in",
+        json=event(event_type="check_in"),
+        headers=employee_headers,
+    )
+    check_in_body = checked_in.json()
+    out_event = event(datetime.now(timezone.utc) + timedelta(seconds=2), event_type="check_out")
+    out_event["session_id"] = check_in_body["session_id"]
+    first = client.post("/api/v1/attendance/check-out", json=out_event, headers=employee_headers)
+    retry = client.post("/api/v1/attendance/check-out", json=out_event, headers=employee_headers)
+    assert first.status_code == 200
+    assert retry.status_code == 200
+    assert first.json()["session_id"] == retry.json()["session_id"]
+    assert first.json()["status"] == "checked_out"
+
+
+def test_batch_sync_deduplicates_and_keeps_good_events(client, employee_headers):
+    checked_in = client.post(
+        "/api/v1/attendance/check-in",
+        json=event(event_type="check_in"),
+        headers=employee_headers,
+    )
+    session_id = checked_in.json()["session_id"]
+    first_event = event(datetime.now(timezone.utc) + timedelta(seconds=1))
+    payload = {
+        "session_id": session_id,
+        "locations": [
+            first_event,
+            first_event,
+            event(datetime.now(timezone.utc) + timedelta(seconds=2), latitude=100),
+        ],
+    }
+    response = client.post("/api/v1/attendance/pings/batch", json=payload, headers=employee_headers)
+    assert response.status_code == 200
+    assert response.json()["inserted"] == 1
+    assert response.json()["duplicates"] == 1
+    assert response.json()["rejected"] == 1
+
+
+def test_batch_accepts_delayed_points_after_checkout(client, employee_headers):
+    check_in_time = datetime.now(timezone.utc)
+    checked_in = client.post(
+        "/api/v1/attendance/check-in",
+        json=event(check_in_time, event_type="check_in"),
+        headers=employee_headers,
+    )
+    session_id = checked_in.json()["session_id"]
+    checkout_time = check_in_time + timedelta(seconds=2)
+    checked_out = client.post(
+        "/api/v1/attendance/check-out",
+        json={**event(checkout_time, event_type="check_out"), "session_id": session_id},
+        headers=employee_headers,
+    )
+    assert checked_out.status_code == 200
+    delayed = event(check_in_time + timedelta(seconds=1), event_type="movement")
+    response = client.post(
+        "/api/v1/attendance/pings/batch",
+        json={"session_id": session_id, "locations": [delayed]},
+        headers=employee_headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["inserted"] == 1
+
+
+def test_hr_can_list_employees_and_export_csv(client, hr_headers):
+    response = client.get("/api/v1/hr/active-employees", headers=hr_headers)
+    export = client.get("/api/v1/hr/attendance-export", headers=hr_headers)
+    assert response.status_code == 200
+    assert response.json()["total_employees"] == 2
+    assert export.status_code == 200
+    assert "text/csv" in export.headers["content-type"]
+    assert "Employee Name" in export.text
+
+
+def test_unauthenticated_request_is_rejected(client):
+    assert client.get("/api/v1/attendance/current").status_code == 401
+
+
+def test_refresh_rotates_and_logout_revokes(client):
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "employee@example.com", "password": "Employee-test-123!"},
+    )
+    old_refresh = login_response.json()["refresh_token"]
+    rotated = client.post("/api/v1/auth/refresh", json={"refresh_token": old_refresh})
+    new_refresh = rotated.json()["refresh_token"]
+    assert rotated.status_code == 200
+    assert new_refresh != old_refresh
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": old_refresh}).status_code == 401
+    assert client.post("/api/v1/auth/logout", json={"refresh_token": new_refresh}).status_code == 204
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": new_refresh}).status_code == 401
+
+
+def test_employee_cannot_ping_another_employees_session(client, employee_headers):
+    checked_in = client.post(
+        "/api/v1/attendance/check-in",
+        json=event(event_type="check_in"),
+        headers=employee_headers,
+    )
+    second_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "other@example.com", "password": "Employee-test-123!"},
+    )
+    other_headers = {"Authorization": f"Bearer {second_login.json()['access_token']}"}
+    response = client.post(
+        "/api/v1/attendance/ping",
+        json={**event(), "session_id": checked_in.json()["session_id"]},
+        headers=other_headers,
+    )
+    assert response.status_code == 404
+
+
+def test_hr_route_returns_only_captured_points_for_selected_day(client, hr_headers):
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={"email": "employee@example.com", "password": "Employee-test-123!"},
+    )
+    employee_id = login_response.json()["user"]["id"]
+    employee_headers = {"Authorization": f"Bearer {login_response.json()['access_token']}"}
+    client.post(
+        "/api/v1/attendance/check-in",
+        json=event(event_type="check_in"),
+        headers=employee_headers,
+    )
+    business_date = datetime.now(timezone.utc).astimezone(ZoneInfo(settings.business_timezone)).date().isoformat()
+    response = client.get(
+        f"/api/v1/hr/employee-route/{employee_id}",
+        params={"date": business_date},
+        headers=hr_headers,
+    )
+    assert response.status_code == 200
+    assert len(response.json()["sessions"]) == 1
+    assert len(response.json()["sessions"][0]["points"]) == 1
+
+
+def test_csv_export_escapes_formula_like_employee_names(client, hr_headers, test_db):
+    employee_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "employee@example.com", "password": "Employee-test-123!"},
+    )
+    client.post(
+        "/api/v1/attendance/check-in",
+        json=event(event_type="check_in"),
+        headers={"Authorization": f"Bearer {employee_login.json()['access_token']}"},
+    )
+    employee = test_db.scalar(select(User).where(User.email == "employee@example.com"))
+    employee.name = '=HYPERLINK("https://example.invalid")'
+    test_db.commit()
+    response = client.get("/api/v1/hr/attendance-export", headers=hr_headers)
+    assert response.status_code == 200
+    assert "'=HYPERLINK" in response.text

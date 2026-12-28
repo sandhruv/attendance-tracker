@@ -1,0 +1,86 @@
+export type UserRole = 'employee' | 'hr';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  refresh_token: string;
+  token_type: 'bearer';
+  expires_in: number;
+  user: User;
+}
+
+export interface AttendanceSession {
+  session_id: string;
+  status: 'checked_in' | 'checked_out';
+  check_in_time: string;
+  check_out_time: string | null;
+  duration_minutes: number | null;
+}
+
+export interface AttendancePage {
+  items: AttendanceSession[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface ActiveEmployee {
+  employee_id: string;
+  name: string;
+  email: string;
+  status: 'checked_in' | 'checked_out';
+  session_id: string | null;
+  check_in_time: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  accuracy: number | null;
+  last_updated: string | null;
+  location_freshness: 'recent' | 'stale' | 'unavailable';
+}
+
+export interface ActiveEmployeePage {
+  total_employees: number;
+  checked_in_count: number;
+  checked_out_count: number;
+  stale_location_count: number;
+  items: ActiveEmployee[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface RoutePoint {
+  latitude: number;
+  longitude: number;
+  timestamp: string;
+  accuracy: number | null;
+  event_type: string;
+  suspicious: boolean;
+}
+
+export interface EmployeeRoute {
+  employee_id: string;
+  employee_name: string;
+  session_id: string;
+  status: 'checked_in' | 'checked_out';
+  check_in_time: string;
+  check_out_time: string | null;
+  duration_minutes: number | null;
+  points: RoutePoint[];
+  page: number;
+  page_size: number;
+  total_points: number;
+}
+
+export interface EmployeeDayRoutes {
+  employee_id: string;
+  employee_name: string;
+  date: string;
+  sessions: EmployeeRoute[];
+}
