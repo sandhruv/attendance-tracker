@@ -167,7 +167,7 @@ class LocationForegroundService : Service() {
 
   private fun emit(eventName: String, message: String?) {
     val context = applicationContext as? com.facebook.react.ReactApplication ?: return
-    val reactContext = context.reactHost.currentReactContext ?: return
+    val reactContext = context.reactHost?.currentReactContext ?: return
     val payload = if (message == null) null else com.facebook.react.bridge.Arguments.createMap().apply { putString("message", message) }
     reactContext.getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
       .emit(eventName, payload)
@@ -175,7 +175,7 @@ class LocationForegroundService : Service() {
 
   private fun emit(eventName: String, data: android.os.Bundle) {
     val context = applicationContext as? com.facebook.react.ReactApplication ?: return
-    val reactContext = context.reactHost.currentReactContext ?: return
+    val reactContext = context.reactHost?.currentReactContext ?: return
     val map = com.facebook.react.bridge.Arguments.createMap().apply {
       putString("client_event_id", data.getString("client_event_id"))
       putString("sessionId", data.getString("sessionId"))
