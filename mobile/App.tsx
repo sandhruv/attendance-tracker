@@ -11,6 +11,7 @@ import {EmployeeDashboard} from './src/screens/EmployeeDashboard';
 import {EmployeeDetailScreen} from './src/screens/EmployeeDetailScreen';
 import {EmployeeRouteScreen} from './src/screens/EmployeeRouteScreen';
 import {HRDashboard} from './src/screens/HRDashboard';
+import {LeaveScreen} from './src/screens/LeaveScreen';
 import {LoginScreen} from './src/screens/LoginScreen';
 import {PeopleScreen} from './src/screens/PeopleScreen';
 import {ProfileScreen} from './src/screens/ProfileScreen';
@@ -45,6 +46,7 @@ function MainTabs(): React.JSX.Element {
       {user?.role === 'hr' ? (
         <>
           <Tab.Screen name="Team" component={HRDashboard} options={{title: 'Team'}} />
+          <Tab.Screen name="Leave" component={LeaveScreen} options={{title: 'Leave'}} />
           <Tab.Screen name="Reports" component={ReportsScreen} options={{title: 'Reports'}} />
           <Tab.Screen name="People" component={PeopleScreen} options={{title: 'People'}} />
           <Tab.Screen name="Profile" component={ProfileScreen} options={{title: 'Profile'}} />
@@ -53,6 +55,7 @@ function MainTabs(): React.JSX.Element {
         <>
           <Tab.Screen name="Shift" component={EmployeeDashboard} options={{title: 'My shift'}} />
           <Tab.Screen name="History" component={AttendanceHistory} options={{title: 'History'}} />
+          <Tab.Screen name="Leave" component={LeaveScreen} options={{title: 'Leave'}} />
           <Tab.Screen name="Profile" component={ProfileScreen} options={{title: 'Profile'}} />
         </>
       )}

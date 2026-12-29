@@ -1,5 +1,5 @@
-import uuid
-from datetime import datetime
+﻿import uuid
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -186,6 +186,7 @@ class AttendanceSummaryRow(BaseModel):
     duration_minutes: int | None
     status: AttendanceStatus
     location_count: int
+    late: bool = False
 
 
 class AttendanceSummaryPage(BaseModel):
@@ -238,3 +239,44 @@ class PasswordResetRequest(BaseModel):
 
 class MessageResponse(BaseModel):
     message: str
+
+
+class LeaveCreateRequest(BaseModel):
+    start_date: date
+    end_date: date
+    type: Literal["annual", "sick", "unpaid", "other"] = "annual"
+    reason: str = Field(default="", max_length=2000)
+
+    @field_validator("end_date")
+    @classmethod
+    def end_not_before_start(cls, value: date, info) -> date:
+        start = info.data.get("start_date")
+        if start and value < start:
+            raise ValueError("end_date must not precede start_date")
+        return value
+
+
+class LeavePublic(BaseModel):
+    id: uuid.UUID
+    employee_id: uuid.UUID
+    employee_name: str
+    employee_email: EmailStr
+    start_date: date
+    end_date: date
+    type: str
+    reason: str
+    status: str
+    review_note: str | None
+    created_at: datetime
+
+
+class LeavePage(BaseModel):
+    items: list[LeavePublic]
+    page: int
+    page_size: int
+    total: int
+
+
+class LeaveReviewRequest(BaseModel):
+    status: Literal["approved", "rejected"]
+    note: str | None = Field(default=None, max_length=500)

@@ -150,3 +150,24 @@ export async function fetchAttendanceCsv(params: {start_date?: string; end_date?
   }
   return response.text();
 }
+
+
+export async function createLeave(payload: {start_date: string; end_date: string; type: string; reason: string}) {
+  const {data} = await api.post('/leave', payload);
+  return data;
+}
+
+export async function fetchMyLeaves(): Promise<import('../types/api').LeavePage> {
+  const {data} = await api.get('/leave', {params: {page: 1, page_size: 50}});
+  return data;
+}
+
+export async function fetchLeaveRequests(params: {status?: string} = {}): Promise<import('../types/api').LeavePage> {
+  const {data} = await api.get('/hr/leave-requests', {params: {page: 1, page_size: 100, ...params}});
+  return data;
+}
+
+export async function reviewLeave(leaveId: string, status: 'approved' | 'rejected', note?: string) {
+  const {data} = await api.patch(`/hr/leave-requests/${leaveId}`, {status, ...(note ? {note} : {})});
+  return data;
+}

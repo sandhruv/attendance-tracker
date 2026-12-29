@@ -112,10 +112,36 @@ export interface AttendanceSummaryRow {
   duration_minutes: number | null;
   status: 'checked_in' | 'checked_out';
   location_count: number;
+  late: boolean;
 }
 
 export interface AttendanceSummaryPage {
   items: AttendanceSummaryRow[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+
+export type LeaveType = 'annual' | 'sick' | 'unpaid' | 'other';
+export type LeaveStatus = 'pending' | 'approved' | 'rejected';
+
+export interface LeavePublic {
+  id: string;
+  employee_id: string;
+  employee_name: string;
+  employee_email: string;
+  start_date: string;
+  end_date: string;
+  type: LeaveType;
+  reason: string;
+  status: LeaveStatus;
+  review_note: string | null;
+  created_at: string;
+}
+
+export interface LeavePage {
+  items: LeavePublic[];
   page: number;
   page_size: number;
   total: number;

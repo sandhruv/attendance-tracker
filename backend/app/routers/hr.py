@@ -21,10 +21,15 @@ from app.schemas import (
     EmployeePublic,
     EmployeeRoute,
     EmployeeUpdateRequest,
+    LeavePage,
+    LeavePublic,
+    LeaveReviewRequest,
     MessageResponse,
     PasswordResetRequest,
     RoutePoint,
 )
+from app.routers.leave import leave_public
+from app.models import LeaveRequest
 from app.services import duration_minutes, utc_datetime
 from app.security import hash_password
 
@@ -43,6 +48,14 @@ def freshness(timestamp: datetime | None) -> str:
         return "unavailable"
     age = datetime.now(timezone.utc) - utc_datetime(timestamp)
     return "recent" if age <= timedelta(minutes=settings.location_stale_threshold_minutes) else "stale"
+
+
+def is_late(check_in: datetime) -> bool:
+    zone = ZoneInfo(settings.business_timezone)
+    local = utc_datetime(check_in).astimezone(zone)
+    hour, minute = (int(part) for part in settings.work_start_time.split(":"))
+    start = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return local > start + timedelta(minutes=settings.grace_minutes)
 
 
 @router.get("/active-employees", response_model=ActiveEmployeePage)
@@ -279,6 +292,7 @@ def attendance_summary(
             duration_minutes=duration_minutes(session.check_in_time, session.check_out_time),
             status=session.status,
             location_count=location_count,
+            late=is_late(session.check_in_time),
         )
         for session, user, location_count in rows
     ]
@@ -307,7 +321,17 @@ def attendance_export(
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer)
     writer.writerow(
-        ["Employee ID", "Employee Name", "Email", "Date", "Check-In", "Check-Out", "Duration Minutes", "Status"]
+        [
+            "Employee ID",
+            "Employee Name",
+            "Email",
+            "Date",
+            "Check-In",
+            "Check-Out",
+            "Duration Minutes",
+            "Status",
+            "Late",
+        ]
     )
     for session, user, _location_count in rows:
         writer.writerow(
@@ -320,6 +344,7 @@ def attendance_export(
                 csv_safe(session.check_out_time.isoformat() if session.check_out_time else ""),
                 csv_safe(duration_minutes(session.check_in_time, session.check_out_time)),
                 csv_safe(session.status.value),
+                csv_safe("Yes" if is_late(session.check_in_time) else "No"),
             ]
         )
     buffer.seek(0)
@@ -432,3 +457,50 @@ def reset_employee_password(employee_id: str, payload: PasswordResetRequest, db:
     db.commit()
     revoke_all_refresh_tokens(db, employee.id)
     return MessageResponse(message="Password reset and all sessions revoked")
+
+
+@router.get("/leave-requests", response_model=LeavePage)
+def list_leave_requests(
+    db: Database,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+    status_filter: str | None = Query(default=None, alias="status"),
+    search: str | None = Query(default=None, max_length=120),
+):
+    query = select(LeaveRequest).join(User, User.id == LeaveRequest.user_id)
+    if status_filter in {"pending", "approved", "rejected"}:
+        query = query.where(LeaveRequest.status == status_filter)
+    if search:
+        query = query.where((User.name.ilike(f"%{search}%")) | (User.email.ilike(f"%{search}%")))
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = db.scalars(
+        query.order_by(LeaveRequest.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
+    ).all()
+    return LeavePage(items=[leave_public(row) for row in rows], page=page, page_size=page_size, total=total)
+
+
+@router.patch("/leave-requests/{leave_id}", response_model=LeavePublic)
+def review_leave(
+    leave_id: str,
+    payload: LeaveReviewRequest,
+    db: Database,
+    actor: User = Depends(require_hr),
+):
+    from uuid import UUID
+
+    try:
+        leave_uuid = UUID(leave_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Leave request not found") from None
+    leave = db.get(LeaveRequest, leave_uuid)
+    if leave is None:
+        raise HTTPException(status_code=404, detail="Leave request not found")
+    if leave.status != "pending":
+        raise HTTPException(status_code=409, detail="This request was already reviewed")
+    leave.status = payload.status
+    leave.review_note = payload.note
+    leave.reviewed_by = actor.id
+    leave.reviewed_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(leave)
+    return leave_public(leave)

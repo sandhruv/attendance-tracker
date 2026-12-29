@@ -96,8 +96,20 @@ export function EmployeeDashboard(): React.JSX.Element {
     queryKey: ['attendance', 'current', user?.id],
     queryFn: async () => (await api.get<AttendanceSession | null>('/attendance/current')).data,
   });
+  const historyQuery = useQuery({
+    queryKey: ['attendance', 'history', 'week', user?.id],
+    queryFn: async () =>
+      (await api.get<{items: AttendanceSession[]; total: number}>('/attendance/history', {params: {page: 1, page_size: 100}})).data,
+  });
   const session = currentQuery.data;
   const isCheckedIn = session?.status === 'checked_in';
+
+  const weekStart = new Date();
+  weekStart.setDate(weekStart.getDate() - 6);
+  weekStart.setHours(0, 0, 0, 0);
+  const weekItems = (historyQuery.data?.items ?? []).filter(item => new Date(item.check_in_time) >= weekStart);
+  const weekMinutes = weekItems.reduce((sum, item) => sum + (item.duration_minutes ?? 0), 0);
+  const weekDays = new Set(weekItems.map(item => new Date(item.check_in_time).toDateString())).size;
   const [clock, setClock] = useState(Date.now());
 
   useEffect(() => {
@@ -286,6 +298,20 @@ export function EmployeeDashboard(): React.JSX.Element {
                   }}
                 />
               ) : null}
+            </>
+          )}
+        </View>
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>This week</Text>
+          {historyQuery.isLoading ? (
+            <ActivityIndicator color={COLORS.primary} style={styles.cardLoader} />
+          ) : historyQuery.isError ? (
+            <ErrorState message={errorMessage(historyQuery.error)} onRetry={() => historyQuery.refetch().catch(() => undefined)} />
+          ) : (
+            <>
+              <InfoRow label="Sessions" value={`${weekItems.length}`} />
+              <InfoRow label="Days worked" value={`${weekDays}`} />
+              <InfoRow label="Tracked time" value={`${Math.floor(weekMinutes / 60)}h ${weekMinutes % 60}m`} good={weekMinutes > 0} />
             </>
           )}
         </View>

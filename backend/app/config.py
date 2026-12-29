@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     max_location_age_seconds: int = 300
     location_stale_threshold_minutes: int = 15
     allow_provisional_offline_checkin: bool = False
+    office_latitude: float | None = None
+    office_longitude: float | None = None
+    office_radius_meters: float = 150
+    work_start_time: str = "09:30"
+    work_end_time: str = "18:30"
+    grace_minutes: int = 15
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

@@ -67,6 +67,7 @@ export function ReportsScreen(): React.JSX.Element {
             <StatCard label="Sessions" value={query.data.total} />
             <StatCard label="Employees" value={uniqueEmployees} />
             <StatCard label="Tracked" value={`${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`} />
+            <StatCard label="Late" value={items.filter(item => item.late).length} />
           </View>
         ) : null}
         <PrimaryButton title={exporting ? 'Preparing CSV…' : 'Export CSV & share'} variant="secondary" disabled={exporting || query.isLoading} onPress={exportCsv} />
@@ -100,7 +101,10 @@ export function ReportsScreen(): React.JSX.Element {
             <View style={styles.employeeCard}>
               <View style={styles.rowBetween}>
                 <Text style={styles.cardTitle}>{item.employee_name}</Text>
-                <StatusPill value={item.status === 'checked_in' ? 'Active' : 'Done'} tone={item.status === 'checked_in' ? 'good' : 'stale'} />
+                <View style={styles.rowCenter}>
+                  {item.late ? <StatusPill value="Late" tone="danger" /> : null}
+                  <StatusPill value={item.status === 'checked_in' ? 'Active' : 'Done'} tone={item.status === 'checked_in' ? 'good' : 'stale'} />
+                </View>
               </View>
               <Text style={styles.bodyText}>
                 {new Date(item.check_in_time).toLocaleDateString()} · {new Date(item.check_in_time).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}

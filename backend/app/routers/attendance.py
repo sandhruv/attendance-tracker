@@ -47,6 +47,18 @@ def check_in(payload: CheckInRequest, db: Database, user: User = Depends(require
             check_in_time=session.check_in_time,
         )
     validate_capture(payload, require_recent=True)
+    if settings.office_latitude is not None and settings.office_longitude is not None:
+        from math import asin, cos, radians, sin, sqrt
+
+        lat1, lon1 = radians(payload.latitude), radians(payload.longitude)
+        lat2, lon2 = radians(settings.office_latitude), radians(settings.office_longitude)
+        half = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2) ** 2
+        distance = 2 * 6_371_000 * asin(sqrt(half))
+        if distance > settings.office_radius_meters:
+            raise HTTPException(
+                status_code=422,
+                detail="Check-in is only allowed inside the designated office area",
+            )
     if db.scalar(
         select(AttendanceSession).where(
             AttendanceSession.user_id == user.id,

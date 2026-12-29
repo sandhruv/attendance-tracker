@@ -348,3 +348,95 @@ def test_hr_employee_list_supports_search_and_includes_inactive(client, hr_heade
     listed = client.get("/api/v1/hr/employees", headers=hr_headers)
     assert listed.status_code == 200
     assert listed.json()["total"] >= 4
+
+
+def test_employee_can_apply_and_hr_can_review_leave(client, employee_headers, hr_headers):
+    created = client.post(
+        "/api/v1/leave",
+        json={"start_date": "2026-01-05", "end_date": "2026-01-07", "type": "sick", "reason": "Flu"},
+        headers=employee_headers,
+    )
+    assert created.status_code == 201
+    assert created.json()["status"] == "pending"
+    leave_id = created.json()["id"]
+
+    mine = client.get("/api/v1/leave", headers=employee_headers)
+    assert mine.status_code == 200
+    assert mine.json()["total"] == 1
+
+    invalid = client.post(
+        "/api/v1/leave",
+        json={"start_date": "2026-01-10", "end_date": "2026-01-08", "type": "annual"},
+        headers=employee_headers,
+    )
+    assert invalid.status_code == 422
+
+    denied = client.patch(
+        f"/api/v1/hr/leave-requests/{leave_id}",
+        json={"status": "approved"},
+        headers=employee_headers,
+    )
+    assert denied.status_code == 403
+
+    queue = client.get("/api/v1/hr/leave-requests", params={"status": "pending"}, headers=hr_headers)
+    assert queue.status_code == 200
+    assert queue.json()["total"] == 1
+
+    approved = client.patch(
+        f"/api/v1/hr/leave-requests/{leave_id}",
+        json={"status": "approved", "note": "Enjoy"},
+        headers=hr_headers,
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+
+    again = client.patch(
+        f"/api/v1/hr/leave-requests/{leave_id}",
+        json={"status": "rejected"},
+        headers=hr_headers,
+    )
+    assert again.status_code == 409
+
+    after = client.get("/api/v1/leave", headers=employee_headers)
+    assert after.json()["items"][0]["status"] == "approved"
+
+
+def test_geo_fence_rejects_far_checkin_and_allows_near(client, employee_headers, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "office_latitude", 12.9716)
+    monkeypatch.setattr(settings, "office_longitude", 77.5946)
+    monkeypatch.setattr(settings, "office_radius_meters", 500)
+    far = client.post(
+        "/api/v1/attendance/check-in",
+        json=event(event_type="check_in", latitude=28.6139, longitude=77.2090),
+        headers=employee_headers,
+    )
+    assert far.status_code == 422
+    assert "office area" in far.json()["detail"]
+    near = client.post(
+        "/api/v1/attendance/check-in",
+        json=event(event_type="check_in", latitude=12.9720, longitude=77.5950),
+        headers=employee_headers,
+    )
+    assert near.status_code == 201
+
+
+def test_late_flag_helper_uses_business_timezone():
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    from app.routers.hr import is_late
+
+    late = datetime(2026, 1, 5, 6, 0, tzinfo=timezone.utc)  # 11:30 IST
+    on_time = datetime(2026, 1, 5, 3, 0, tzinfo=timezone.utc)  # 08:30 IST
+    assert ZoneInfo("Asia/Kolkata") is not None
+    assert is_late(late) is True
+    assert is_late(on_time) is False
+
+
+def test_summary_rows_include_late_field(client, hr_headers):
+    response = client.get("/api/v1/hr/attendance-summary", headers=hr_headers)
+    assert response.status_code == 200
+    for item in response.json()["items"]:
+        assert isinstance(item["late"], bool)
