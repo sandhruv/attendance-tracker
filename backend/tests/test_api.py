@@ -216,3 +216,135 @@ def test_csv_export_escapes_formula_like_employee_names(client, hr_headers, test
     response = client.get("/api/v1/hr/attendance-export", headers=hr_headers)
     assert response.status_code == 200
     assert "'=HYPERLINK" in response.text
+
+
+def test_hr_can_create_employee_and_they_can_log_in(client, hr_headers):
+    created = client.post(
+        "/api/v1/hr/employees",
+        json={"name": "New Hire", "email": "new.hire@example.com", "password": "New-pass-12345", "role": "employee"},
+        headers=hr_headers,
+    )
+    assert created.status_code == 201
+    assert created.json()["role"] == "employee"
+    assert "password" not in created.json()
+    login = client.post(
+        "/api/v1/auth/login", json={"email": "new.hire@example.com", "password": "New-pass-12345"}
+    )
+    assert login.status_code == 200
+    duplicate = client.post(
+        "/api/v1/hr/employees",
+        json={"name": "Dup", "email": "new.hire@example.com", "password": "New-pass-12345"},
+        headers=hr_headers,
+    )
+    assert duplicate.status_code == 409
+
+
+def test_employee_cannot_manage_accounts(client, employee_headers):
+    assert client.get("/api/v1/hr/employees", headers=employee_headers).status_code == 403
+    assert (
+        client.post(
+            "/api/v1/hr/employees",
+            json={"name": "X", "email": "x@example.com", "password": "New-pass-12345"},
+            headers=employee_headers,
+        ).status_code
+        == 403
+    )
+
+
+def test_hr_can_deactivate_employee_and_revoke_sessions(client, hr_headers):
+    created = client.post(
+        "/api/v1/hr/employees",
+        json={"name": "Temp Staff", "email": "temp@example.com", "password": "Temp-pass-12345"},
+        headers=hr_headers,
+    )
+    employee_id = created.json()["id"]
+    login = client.post("/api/v1/auth/login", json={"email": "temp@example.com", "password": "Temp-pass-12345"})
+    refresh = login.json()["refresh_token"]
+    deactivated = client.patch(
+        f"/api/v1/hr/employees/{employee_id}", json={"is_active": False}, headers=hr_headers
+    )
+    assert deactivated.status_code == 200
+    assert deactivated.json()["is_active"] is False
+    assert (
+        client.post("/api/v1/auth/login", json={"email": "temp@example.com", "password": "Temp-pass-12345"}).status_code
+        == 401
+    )
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": refresh}).status_code == 401
+
+
+def test_hr_cannot_deactivate_own_account(client, hr_headers, test_db):
+    hr_user = test_db.scalar(select(User).where(User.email == "hr@example.com"))
+    response = client.patch(
+        f"/api/v1/hr/employees/{hr_user.id}", json={"is_active": False}, headers=hr_headers
+    )
+    assert response.status_code == 422
+
+
+def test_hr_can_reset_password_and_revoke_existing_sessions(client, hr_headers):
+    created = client.post(
+        "/api/v1/hr/employees",
+        json={"name": "Reset Me", "email": "reset@example.com", "password": "Old-pass-12345"},
+        headers=hr_headers,
+    )
+    employee_id = created.json()["id"]
+    login = client.post("/api/v1/auth/login", json={"email": "reset@example.com", "password": "Old-pass-12345"})
+    refresh = login.json()["refresh_token"]
+    reset = client.post(
+        f"/api/v1/hr/employees/{employee_id}/reset-password",
+        json={"new_password": "Brand-new-12345"},
+        headers=hr_headers,
+    )
+    assert reset.status_code == 200
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": refresh}).status_code == 401
+    assert (
+        client.post("/api/v1/auth/login", json={"email": "reset@example.com", "password": "Old-pass-12345"}).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"email": "reset@example.com", "password": "Brand-new-12345"}
+        ).status_code
+        == 200
+    )
+
+
+def test_employee_can_change_own_password(client, employee_headers):
+    wrong = client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "nope", "new_password": "Changed-pass-12345"},
+        headers=employee_headers,
+    )
+    assert wrong.status_code == 401
+    ok = client.post(
+        "/api/v1/auth/change-password",
+        json={"current_password": "Employee-test-123!", "new_password": "Changed-pass-12345"},
+        headers=employee_headers,
+    )
+    assert ok.status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"email": "employee@example.com", "password": "Changed-pass-12345"}
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"email": "employee@example.com", "password": "Employee-test-123!"}
+        ).status_code
+        == 401
+    )
+
+
+def test_hr_employee_list_supports_search_and_includes_inactive(client, hr_headers):
+    client.post(
+        "/api/v1/hr/employees",
+        json={"name": "Hidden Person", "email": "hidden@example.com", "password": "Hidden-pass-12345"},
+        headers=hr_headers,
+    )
+    search = client.get("/api/v1/hr/employees", params={"search": "Hidden"}, headers=hr_headers)
+    assert search.status_code == 200
+    assert search.json()["total"] == 1
+    assert search.json()["items"][0]["is_active"] is True
+    listed = client.get("/api/v1/hr/employees", headers=hr_headers)
+    assert listed.status_code == 200
+    assert listed.json()["total"] >= 4

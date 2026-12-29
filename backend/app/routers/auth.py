@@ -8,8 +8,23 @@ from sqlalchemy import select
 from app.config import settings
 from app.dependencies import Database, get_current_user
 from app.models import RefreshToken, User
-from app.schemas import LoginRequest, LogoutRequest, RefreshRequest, TokenResponse, UserPublic
-from app.security import create_access_token, hash_token, new_refresh_token, refresh_expiry, verify_password
+from app.schemas import (
+    LoginRequest,
+    LogoutRequest,
+    MessageResponse,
+    PasswordChangeRequest,
+    RefreshRequest,
+    TokenResponse,
+    UserPublic,
+)
+from app.security import (
+    create_access_token,
+    hash_password,
+    hash_token,
+    new_refresh_token,
+    refresh_expiry,
+    verify_password,
+)
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 limiter = Limiter(key_func=get_remote_address)
@@ -85,3 +100,20 @@ def logout(payload: LogoutRequest, db: Database):
 @router.get("/me", response_model=UserPublic)
 def me(user: User = Depends(get_current_user)):
     return UserPublic.model_validate(user)
+
+
+@router.post("/change-password", response_model=MessageResponse)
+def change_password(payload: PasswordChangeRequest, db: Database, user: User = Depends(get_current_user)):
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password is incorrect")
+    user.password_hash = hash_password(payload.new_password)
+    keep_hash = hash_token(payload.refresh_token) if payload.refresh_token else None
+    now = datetime.now(timezone.utc)
+    tokens = db.scalars(
+        select(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+    ).all()
+    for token in tokens:
+        if keep_hash is None or token.token_hash != keep_hash:
+            token.revoked_at = now
+    db.commit()
+    return MessageResponse(message="Password changed")

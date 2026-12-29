@@ -15,11 +15,18 @@ from app.schemas import (
     ActiveEmployeePage,
     AttendanceSummaryPage,
     AttendanceSummaryRow,
+    EmployeeCreateRequest,
     EmployeeDayRoutes,
+    EmployeeListPage,
+    EmployeePublic,
     EmployeeRoute,
+    EmployeeUpdateRequest,
+    MessageResponse,
+    PasswordResetRequest,
     RoutePoint,
 )
 from app.services import duration_minutes, utc_datetime
+from app.security import hash_password
 
 router = APIRouter(prefix="/hr", tags=["human resources"], dependencies=[Depends(require_hr)])
 
@@ -321,3 +328,107 @@ def attendance_export(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="attendtrack-attendance.csv"'},
     )
+
+
+def revoke_all_refresh_tokens(db, user_id) -> None:
+    from app.models import RefreshToken
+
+    now = datetime.now(timezone.utc)
+    tokens = db.scalars(
+        select(RefreshToken).where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
+    ).all()
+    for token in tokens:
+        token.revoked_at = now
+    db.commit()
+
+
+@router.get("/employees", response_model=EmployeeListPage)
+def list_employees(
+    db: Database,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+    search: str | None = Query(default=None, max_length=120),
+    include_inactive: bool = Query(default=True),
+):
+    query = select(User)
+    if not include_inactive:
+        query = query.where(User.is_active.is_(True))
+    if search:
+        query = query.where((User.name.ilike(f"%{search}%")) | (User.email.ilike(f"%{search}%")))
+    count_query = select(func.count()).select_from(query.subquery())
+    total = db.scalar(count_query) or 0
+    rows = db.scalars(
+        query.order_by(User.name).offset((page - 1) * page_size).limit(page_size)
+    ).all()
+    return EmployeeListPage(
+        items=[EmployeePublic.model_validate(row) for row in rows],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+@router.post("/employees", response_model=EmployeePublic, status_code=201)
+def create_employee(payload: EmployeeCreateRequest, db: Database):
+    existing = db.scalar(select(User).where(User.email == payload.email.lower()))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+    user = User(
+        name=payload.name.strip(),
+        email=payload.email.lower(),
+        password_hash=hash_password(payload.password),
+        role=payload.role,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return EmployeePublic.model_validate(user)
+
+
+@router.patch("/employees/{employee_id}", response_model=EmployeePublic)
+def update_employee(
+    employee_id: str,
+    payload: EmployeeUpdateRequest,
+    db: Database,
+    actor: User = Depends(require_hr),
+):
+    from uuid import UUID
+
+    try:
+        employee_uuid = UUID(employee_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Employee not found") from None
+    employee = db.get(User, employee_uuid)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    changes = payload.model_dump(exclude_unset=True)
+    if changes.get("name") is not None:
+        employee.name = changes["name"].strip()
+    if changes.get("role") is not None:
+        employee.role = changes["role"]
+    if changes.get("is_active") is not None:
+        if employee.id == actor.id and not changes["is_active"]:
+            raise HTTPException(status_code=422, detail="You cannot deactivate your own account")
+        employee.is_active = changes["is_active"]
+    db.commit()
+    db.refresh(employee)
+    if not employee.is_active:
+        revoke_all_refresh_tokens(db, employee.id)
+    return EmployeePublic.model_validate(employee)
+
+
+@router.post("/employees/{employee_id}/reset-password", response_model=MessageResponse)
+def reset_employee_password(employee_id: str, payload: PasswordResetRequest, db: Database):
+    from uuid import UUID
+
+    try:
+        employee_uuid = UUID(employee_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Employee not found") from None
+    employee = db.get(User, employee_uuid)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    employee.password_hash = hash_password(payload.new_password)
+    db.commit()
+    revoke_all_refresh_tokens(db, employee.id)
+    return MessageResponse(message="Password reset and all sessions revoked")

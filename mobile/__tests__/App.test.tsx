@@ -15,11 +15,14 @@ jest.mock('@react-navigation/native-stack', () => ({
     Screen: () => null,
   }),
 }));
-jest.mock('react-native-maps', () => ({
-  __esModule: true,
-  default: 'MapView',
-  Marker: 'Marker',
-  Polyline: 'Polyline',
+jest.mock('@react-navigation/bottom-tabs', () => ({
+  createBottomTabNavigator: () => ({
+    Navigator: ({children}: {children: React.ReactNode}) => children,
+    Screen: () => null,
+  }),
+}));
+jest.mock('react-native-webview', () => ({
+  WebView: 'WebView',
 }));
 jest.mock('@react-native-community/netinfo', () => ({
   useNetInfo: () => ({isConnected: true}),

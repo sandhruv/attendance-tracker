@@ -193,3 +193,48 @@ class AttendanceSummaryPage(BaseModel):
     page: int
     page_size: int
     total: int
+
+
+class EmployeeCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=256)
+    role: UserRole = UserRole.EMPLOYEE
+
+
+class EmployeeUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    role: UserRole | None = None
+    is_active: bool | None = None
+
+
+class EmployeePublic(BaseModel):
+    id: uuid.UUID
+    name: str
+    email: EmailStr
+    role: UserRole
+    is_active: bool
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class EmployeeListPage(BaseModel):
+    items: list[EmployeePublic]
+    page: int
+    page_size: int
+    total: int
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=8, max_length=256)
+    refresh_token: str | None = None
+
+
+class PasswordResetRequest(BaseModel):
+    new_password: str = Field(min_length=8, max_length=256)
+
+
+class MessageResponse(BaseModel):
+    message: str

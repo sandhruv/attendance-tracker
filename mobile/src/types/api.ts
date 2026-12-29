@@ -84,3 +84,39 @@ export interface EmployeeDayRoutes {
   date: string;
   sessions: EmployeeRoute[];
 }
+
+
+export interface EmployeePublic {
+  id: string;
+  name: string;
+  email: string;
+  role: 'employee' | 'hr';
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface EmployeeListPage {
+  items: EmployeePublic[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface AttendanceSummaryRow {
+  employee_id: string;
+  employee_name: string;
+  email: string;
+  session_id: string;
+  check_in_time: string;
+  check_out_time: string | null;
+  duration_minutes: number | null;
+  status: 'checked_in' | 'checked_out';
+  location_count: number;
+}
+
+export interface AttendanceSummaryPage {
+  items: AttendanceSummaryRow[];
+  page: number;
+  page_size: number;
+  total: number;
+}

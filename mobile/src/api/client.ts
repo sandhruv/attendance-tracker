@@ -108,3 +108,45 @@ export async function logout(): Promise<void> {
     await clearLocalAuth();
   }
 }
+
+
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await api.post('/auth/change-password', {
+    current_password: currentPassword,
+    new_password: newPassword,
+    refresh_token: useAuthStore.getState().refreshToken,
+  });
+}
+
+export async function createEmployee(payload: {name: string; email: string; password: string; role: 'employee' | 'hr'}) {
+  const {data} = await api.post('/hr/employees', payload);
+  return data;
+}
+
+export async function updateEmployee(employeeId: string, payload: {name?: string; role?: string; is_active?: boolean}) {
+  const {data} = await api.patch(`/hr/employees/${employeeId}`, payload);
+  return data;
+}
+
+export async function resetEmployeePassword(employeeId: string, newPassword: string): Promise<void> {
+  await api.post(`/hr/employees/${employeeId}/reset-password`, {new_password: newPassword});
+}
+
+export async function fetchAttendanceCsv(params: {start_date?: string; end_date?: string}): Promise<string> {
+  const token = useAuthStore.getState().accessToken;
+  const query = new URLSearchParams();
+  if (params.start_date) {
+    query.set('start_date', params.start_date);
+  }
+  if (params.end_date) {
+    query.set('end_date', params.end_date);
+  }
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  const response = await fetch(`${API_BASE_URL}/hr/attendance-export${suffix}`, {
+    headers: {Authorization: `Bearer ${token}`},
+  });
+  if (!response.ok) {
+    throw new Error('CSV export failed');
+  }
+  return response.text();
+}
