@@ -1,11 +1,9 @@
-import React, {useEffect} from 'react';
-import {ActivityIndicator, Alert, View} from 'react-native';
+import React, {useEffect, useState} from 'react';
+import {ActivityIndicator, View, StatusBar, Platform} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {NavigationContainer} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
-import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {StatusBar} from 'react-native';
 
 import {EmployeeDashboard} from './src/screens/EmployeeDashboard';
 import {EmployeeDetailScreen} from './src/screens/EmployeeDetailScreen';
@@ -17,32 +15,17 @@ import {PeopleScreen} from './src/screens/PeopleScreen';
 import {ProfileScreen} from './src/screens/ProfileScreen';
 import {ReportsScreen} from './src/screens/ReportsScreen';
 import {AttendanceHistory} from './src/screens/AttendanceHistory';
+import {SplashScreen} from './src/screens/SplashScreen';
 import {API_BASE_URL} from './src/config/api';
 import {loadAuth} from './src/storage/authStorage';
 import {useAuthStore} from './src/store/authStore';
-import type {MainTabParamList, RootStackParamList} from './src/navigation/navigationTypes';
-import {assertTrackingBridge} from './src/services/locationTracking';
-import {errorMessage} from './src/utils/errors';
-import {COLORS, styles} from './src/theme';
 
-const Stack = createNativeStackNavigator<RootStackParamList>();
-const Tab = createBottomTabNavigator<MainTabParamList>();
-const queryClient = new QueryClient({
-  defaultOptions: {queries: {retry: 1, staleTime: 15_000}},
-});
+const Stack = createNativeStackNavigator();
+const Tab = createBottomTabNavigator;
 
-function MainTabs(): React.JSX.Element {
-  const user = useAuthStore(state => state.user);
-  const tabOptions = {
-    headerStyle: {backgroundColor: COLORS.background},
-    headerShadowVisible: false,
-    headerTintColor: COLORS.text,
-    tabBarActiveTintColor: COLORS.primary,
-    tabBarInactiveTintColor: COLORS.secondary,
-    tabBarStyle: {backgroundColor: COLORS.card, borderTopColor: COLORS.border},
-  };
+function MainTabs({user}: {user: any}) {
   return (
-    <Tab.Navigator screenOptions={tabOptions}>
+    <Tab.Navigator>
       {user?.role === 'hr' ? (
         <>
           <Tab.Screen name="Team" component={HRDashboard} options={{title: 'Team'}} />
@@ -69,23 +52,6 @@ function App(): React.JSX.Element {
   const ready = useAuthStore(state => state.ready);
 
   useEffect(() => {
-    queryClient.clear();
-  }, [user?.id]);
-
-  useEffect(() => {
-    if (!accessToken) {
-      return;
-    }
-    try {
-      assertTrackingBridge().setSyncCredentials(accessToken, API_BASE_URL).catch(error => {
-        Alert.alert('Background sync unavailable', errorMessage(error));
-      });
-    } catch (error) {
-      Alert.alert('Background sync unavailable', errorMessage(error));
-    }
-  }, [accessToken]);
-
-  useEffect(() => {
     let active = true;
     loadAuth()
       .then(auth => {
@@ -98,7 +64,6 @@ function App(): React.JSX.Element {
       .catch(error => {
         if (active) {
           useAuthStore.getState().setReady(true);
-          Alert.alert('Secure storage unavailable', errorMessage(error));
         }
       });
     return () => {
@@ -107,37 +72,36 @@ function App(): React.JSX.Element {
   }, []);
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <SafeAreaProvider>
-        <NavigationContainer>
-          <StatusBar barStyle="dark-content" />
-          {!ready ? (
-            <View style={styles.centered}>
-              <ActivityIndicator size="large" color={COLORS.primary} />
-            </View>
-          ) : (
+    <SafeAreaProvider>
+      <NavigationContainer>
+        <StatusBar barStyle="dark-content" />
+        {!ready ? (
+          <View style={{flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F8FAFC'}}>
+            <ActivityIndicator size="large" color="#1E293B" />
+          </View>
+        ) : (
+          <>
             <Stack.Navigator
-              key={user?.id ?? 'signed-out'}
               screenOptions={{
-                headerStyle: {backgroundColor: COLORS.background},
-                headerShadowVisible: false,
-                headerTintColor: COLORS.text,
-                contentStyle: {backgroundColor: COLORS.background},
+                headerStyle: {backgroundColor: '#1E293B'},
+                headerTitleStyle: {color: '#FFFFFF', fontWeight: '700'},
+                headerBackTitleStyle: {color: '#FFFFFF'},
+                headerShown: false,
               }}>
               {!user ? (
-                <Stack.Screen name="Login" component={LoginScreen} options={{headerShown: false}} />
+                <Stack.Screen name="Login" component={LoginScreen} />
               ) : (
                 <>
-                  <Stack.Screen name="Main" component={MainTabs} options={{headerShown: false}} />
+                  <Stack.Screen name="Main" component={MainTabs} />
                   <Stack.Screen name="EmployeeRoute" component={EmployeeRouteScreen} options={{title: 'Recorded route'}} />
                   <Stack.Screen name="EmployeeDetail" component={EmployeeDetailScreen} options={{title: 'Account'}} />
                 </>
               )}
             </Stack.Navigator>
-          )}
-        </NavigationContainer>
-      </SafeAreaProvider>
-    </QueryClientProvider>
+          </>
+        )}
+      </NavigationContainer>
+    </SafeAreaProvider>
   );
 }
 

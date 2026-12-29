@@ -6,8 +6,9 @@ import {z} from 'zod';
 
 import {PrimaryButton} from '../components/ui';
 import {logout, login} from '../api/client';
-import {COLORS, styles} from '../theme';
+import {COLORS, SPACING, styles} from '../theme';
 import {errorMessage} from '../utils/errors';
+import {useFonts, Inter} from '@expo-google-fonts/inter';
 
 const loginSchema = z.object({
   email: z.string().email('Enter a valid email address'),
@@ -41,7 +42,9 @@ export function LoginScreen(): React.JSX.Element {
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.loginContent} keyboardShouldPersistTaps="handled">
-        <View style={styles.brandMark}><Text style={styles.brandMarkText}>AT</Text></View>
+        <View style={styles.brandMark}>
+          <Text style={[styles.brandMarkText, {fontSize: 32}]}>AT</Text>
+        </View>
         <Text style={styles.eyebrow}>ATTENDTRACK</Text>
         <Text style={styles.title}>Welcome back</Text>
         <Text style={styles.subtitle}>Sign in to manage your workday.</Text>

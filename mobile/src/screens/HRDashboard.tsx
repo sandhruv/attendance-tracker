@@ -1,137 +1,193 @@
-import React, {useEffect, useState} from 'react';
-import {FlatList, Pressable, RefreshControl, Text, TextInput, View} from 'react-native';
-import {useIsFocused} from '@react-navigation/native';
-import type {CompositeScreenProps} from '@react-navigation/native';
-import type {BottomTabScreenProps} from '@react-navigation/bottom-tabs';
-import type {NativeStackScreenProps} from '@react-navigation/native-stack';
+import React from 'react';
+import {View, Text, ScrollView, StyleSheet, Platform, RefreshControl, Image as ImageComponent} from 'react-native';
+import {useAuthStore} from '../store/authStore';
 import {useQuery} from '@tanstack/react-query';
+import {PrimaryButton} from '../components/ui';
+import {COLORS, SPACING, radiuses, SHADOW, styles, SectionHeader, PremiumCard, StatusPill} from '../theme';
+import {fetchLeaveRequests, reviewLeave} from '../api/client';
+import {createLeave} from '../api/client';
 
-import {api} from '../api/client';
-import {Chip, EmptyState, ErrorState, ListSkeleton, OfflineBanner, StatCard, StatusPill} from '../components/ui';
-import type {ActiveEmployee, ActiveEmployeePage} from '../types/api';
-import {useNetInfo} from '@react-native-community/netinfo';
-import type {MainTabParamList, RootStackParamList} from '../navigation/navigationTypes';
-import {errorMessage} from '../utils/errors';
-import {COLORS, styles} from '../theme';
-
-type Props = CompositeScreenProps<
-  BottomTabScreenProps<MainTabParamList, 'Team'>,
-  NativeStackScreenProps<RootStackParamList>
->;
-
-function EmployeeCard({employee, onPress}: {employee: ActiveEmployee; onPress: () => void}): React.JSX.Element {
-  return (
-    <Pressable onPress={onPress} style={styles.employeeCard} accessibilityRole="button">
-      <View style={styles.rowBetween}>
-        <Text style={styles.cardTitle}>{employee.name}</Text>
-        <StatusPill value={employee.status === 'checked_in' ? 'Checked in' : 'Checked out'} tone={employee.status === 'checked_in' ? 'good' : 'stale'} />
-      </View>
-      <Text style={styles.bodyText}>{employee.email}</Text>
-      <Text style={styles.helperText}>
-        {employee.last_updated
-          ? `${employee.location_freshness === 'recent' ? 'Recent' : 'Stale'} location · ${new Date(employee.last_updated).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}`
-          : 'Location unavailable'}
-      </Text>
-      {employee.latitude !== null && employee.longitude !== null ? (
-        <Text style={styles.helperText}>
-          {employee.latitude.toFixed(5)}, {employee.longitude.toFixed(5)}
-          {employee.accuracy !== null ? ` · ±${Math.round(employee.accuracy)} m` : ''}
-        </Text>
-      ) : null}
-      <Text style={styles.linkText}>View employee ›</Text>
-    </Pressable>
-  );
-}
-
-export function HRDashboard({navigation}: Props): React.JSX.Element {
-  const isFocused = useIsFocused();
-  const network = useNetInfo();
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'checked_in' | 'checked_out'>('all');
-  const [page, setPage] = useState(1);
-  const query = useQuery({
-    queryKey: ['hr', 'employees', search, filter, page],
-    queryFn: async () =>
-      (await api.get<ActiveEmployeePage>('/hr/active-employees', {
-        params: {
-          page,
-          page_size: 25,
-          ...(search.trim() ? {search: search.trim()} : {}),
-          ...(filter !== 'all' ? {status: filter} : {}),
-        },
-      })).data,
-    enabled: isFocused,
-    refetchInterval: isFocused ? 30_000 : false,
+export function HRDashboard(): React.JSX.Element {
+  const user = useAuthStore(state => state.user);
+  const {data: leaveRequests, isLoading, refetch} = useQuery({
+    queryKey: ['leave-requests'],
+    queryFn: () => fetchLeaveRequests({status: 'pending'}),
+    enabled: !!user,
   });
-  const filtered = query.data?.items ?? [];
-  useEffect(() => setPage(1), [search, filter]);
+
+  const handleApprove = async (leaveId: string, note?: string) => {
+    try {
+      await reviewLeave(leaveId, 'approved', note);
+      Alert.alert('Success', 'Leave request approved');
+      refetch();
+    } catch (error) {
+      Alert.alert('Error', 'Failed to approve leave request');
+    }
+  };
+
+  const handleReject = async (leaveId: string, note?: string) => {
+    try {
+      await reviewLeave(leaveId, 'rejected', note);
+      Alert.alert('Success', 'Leave request rejected');
+      refetch();
+    } catch (error) {
+      Alert.alert('Error', 'Failed to reject leave request');
+    }
+  };
+
+  const handleCreateLeave = async () => {
+    const {type, start_date, end_date, reason} = await Alert.alert(
+      'Create Leave',
+      'Leave request form would open here',
+      ['OK'],
+      {cancelable: true}
+    );
+  };
 
   return (
-    <View style={styles.flex}>
-      <OfflineBanner offline={network.isConnected === false} />
-      <View style={styles.pageContent}>
-        <View>
-          <Text style={styles.eyebrow}>HR CONSOLE</Text>
-          <Text style={styles.titleSmall}>Team overview</Text>
-        </View>
-        {query.data ? (
-          <View style={styles.statsRow}>
-            <StatCard label="Team" value={query.data.total_employees} />
-            <StatCard label="Working" value={query.data.checked_in_count} />
-            <StatCard label="Away" value={query.data.checked_out_count} />
-            <StatCard label="Stale GPS" value={query.data.stale_location_count} />
-          </View>
-        ) : null}
-        <TextInput
-          accessibilityLabel="Search employees"
-          onChangeText={setSearch}
-          placeholder="Search name or email"
-          placeholderTextColor={COLORS.secondary}
-          style={styles.input}
-          value={search}
-        />
-        <View style={styles.filterRow}>
-          <Chip label="Everyone" selected={filter === 'all'} onPress={() => setFilter('all')} />
-          <Chip label="Checked in" selected={filter === 'checked_in'} onPress={() => setFilter('checked_in')} />
-          <Chip label="Checked out" selected={filter === 'checked_out'} onPress={() => setFilter('checked_out')} />
-          <Pressable onPress={() => query.refetch().catch(() => undefined)} style={styles.refreshButton}>
-            <Text style={styles.linkText}>Refresh</Text>
-          </Pressable>
-        </View>
-        <View style={styles.rowBetween}>
-          <Text style={styles.helperText}>{query.data ? `Page ${page} · ${query.data.total} matching employees` : ''}</Text>
-          <View style={styles.rowBetween}>
-            <Pressable disabled={page <= 1} onPress={() => setPage(value => value - 1)} style={styles.pageButton}>
-              <Text style={styles.linkText}>Previous</Text>
-            </Pressable>
-            <Pressable
-              disabled={!query.data || page * query.data.page_size >= query.data.total}
-              onPress={() => setPage(value => value + 1)}
-              style={styles.pageButton}>
-              <Text style={styles.linkText}>Next</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
-      {query.isLoading ? (
-        <ListSkeleton rows={3} />
-      ) : query.isError ? (
-        <ErrorState message={errorMessage(query.error)} onRetry={() => query.refetch().catch(() => undefined)} />
-      ) : (
-        <FlatList
-          data={filtered}
-          keyExtractor={employee => employee.employee_id}
-          contentContainerStyle={styles.listContent}
-          refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch().then(() => undefined, () => undefined)} />}
-          ListEmptyComponent={<EmptyState text="No matching employees." />}
-          renderItem={({item}) => (
-            <EmployeeCard
-              employee={item}
-              onPress={() => navigation.navigate('EmployeeDetail', {employeeId: item.employee_id})}
-            />
-          )}
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+      refreshControl={(
+        <RefreshControl
+          refreshing={isLoading}
+          onRefresh={refetch}
+          tintColor={COLORS.primary}
         />
       )}
-    </View>
+    >
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>HR Dashboard</Text>
+        <Text style={styles.headerSubtitle}>Manage team leave and attendance</Text>
+      </View>
+
+      <SectionHeader title="Pending Leave Requests" subtitle={leaveRequests?.total || 0} />
+
+      {isLoading ? (
+        <PremierCard>
+          <Text style={{padding: 20, color: COLORS.secondary}}>Loading leave requests...</Text>
+        </PremierCard>
+      ) : (
+        <View style={styles.leaveRequests}>
+          {leaveRequests?.items.map((leave: any) => (
+            <PremierCard
+              key={leave.id}
+              style={styles.requestCard}
+            >
+              <View style={styles.requestHeader}>
+                <Text style={styles.requestEmployee}>{leave.employee_name}</Text>
+                <StatusPill tone={leave.status} value={leave.status} />
+              </View>
+              <View style={styles.requestDetails}>
+                <Text style={styles.requestType}>Type: {leave.type}</Text>
+                <Text style={styles.requestDates}>Dates: {start_date} - {end_date}</Text>
+              </View>
+              <View style={styles.requestActions}>
+                <PrimaryButton
+                  title="Approve"
+                  variant="secondary"
+                  size="small"
+                  onPress={() => handleApprove(leave.id)}
+                />
+                <PrimaryButton
+                  title="Reject"
+                  variant="danger"
+                  size="small"
+                  onPress={() => handleReject(leave.id)}
+                />
+              </View>
+            </PremierCard>
+          ))}
+          {!(leaveRequests?.items.length && !isLoading) && (
+            <Text style={styles.emptyState}>No pending requests</Text>
+          )}
+        </View>
+      )}
+
+      <SectionHeader title="Add New Leave" subtitle="Create a new leave request" />
+
+      <View style={styles.leaveForm}>
+        <PrimaryButton title="Create Leave Request" variant="secondary" onPress={handleCreateLeave} style={{width: '100%', marginTop: 8}} />
+      </View>
+    </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  content: {
+    padding: 24,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 32,
+  },
+  headerTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  headerSubtitle: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  leaveRequests: {
+    marginTop: 24,
+  },
+  requestCard: {
+    padding: 20,
+    borderRadius: radiuses.lg,
+    backgroundColor: COLORS.card,
+    ...SHADOW.card,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  requestHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  requestEmployee: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  requestDetails: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 8,
+  },
+  requestType: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  requestDates: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  requestActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  emptyState: {
+    padding: 20,
+    textAlign: 'center',
+    color: COLORS.textMuted,
+  },
+  leaveForm: {
+    marginTop: 24,
+    paddingTop: 20,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+});

@@ -1,120 +1,138 @@
-import React, {useState} from 'react';
-import {Alert, FlatList, Pressable, RefreshControl, Share, Text, View} from 'react-native';
-import {useIsFocused} from '@react-navigation/native';
+import React from 'react';
+import {View, Text, ScrollView, StyleSheet, Platform, RefreshControl, Button} from 'react-native';
+import {useAuthStore} from '../store/authStore';
 import {useQuery} from '@tanstack/react-query';
-
-import {api, fetchAttendanceCsv} from '../api/client';
-import {Chip, EmptyState, ErrorState, ListSkeleton, OfflineBanner, PrimaryButton, StatCard, StatusPill} from '../components/ui';
-import type {AttendanceSummaryPage} from '../types/api';
-import {useNetInfo} from '@react-native-community/netinfo';
-import {errorMessage} from '../utils/errors';
-import {styles} from '../theme';
-
-function isoDaysAgo(days: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() - days);
-  return date.toISOString().slice(0, 10);
-}
+import {PrimaryButton} from '../components/ui';
+import {COLORS, SPACING, radiuses, SHADOW, styles, SectionHeader, PremiumCard, GradientBackground} from '../theme';
+import {fetchAttendanceCsv} from '../api/client';
 
 export function ReportsScreen(): React.JSX.Element {
-  const isFocused = useIsFocused();
-  const network = useNetInfo();
-  const [range, setRange] = useState<'today' | 'week' | 'month' | 'all'>('week');
-  const [page, setPage] = useState(1);
-  const [exporting, setExporting] = useState(false);
-  const startDate = range === 'today' ? isoDaysAgo(0) : range === 'week' ? isoDaysAgo(6) : range === 'month' ? isoDaysAgo(29) : undefined;
-  const query = useQuery({
-    queryKey: ['hr', 'summary', range, page],
-    queryFn: async () =>
-      (await api.get<AttendanceSummaryPage>('/hr/attendance-summary', {
-        params: {page, page_size: 25, ...(startDate ? {start_date: startDate} : {})},
-      })).data,
-    enabled: isFocused,
+  const user = useAuthStore(state => state.user);
+  const {data: attendanceData, isLoading, refetch} = useQuery({
+    queryKey: ['attendance-reports'],
+    queryFn: () => fetchAttendanceCsv({start_date: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], end_date: new Date().toISOString().split('T')[0]}),
+    enabled: !!user,
   });
 
-  const items = query.data?.items ?? [];
-  const totalMinutes = items.reduce((sum, item) => sum + (item.duration_minutes ?? 0), 0);
-  const uniqueEmployees = new Set(items.map(item => item.employee_id)).size;
-
-  const exportCsv = async () => {
-    setExporting(true);
+  const handleExport = async () => {
     try {
-      const csv = await fetchAttendanceCsv({start_date: startDate});
-      await Share.share({message: csv, title: 'AttendTrack attendance export'});
+      if (attendanceData) {
+        const blob = new Blob([attendanceData], {type: 'text/csv;charset=utf-8;'});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', 'attendance-report.csv');
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+      }
     } catch (error) {
-      Alert.alert('Export failed', errorMessage(error));
-    } finally {
-      setExporting(false);
+      Alert.alert('Error', 'Failed to export attendance report');
     }
   };
 
   return (
-    <View style={styles.flex}>
-      <OfflineBanner offline={network.isConnected === false} />
-      <View style={styles.pageContent}>
-        <View>
-          <Text style={styles.eyebrow}>REPORTS</Text>
-          <Text style={styles.titleSmall}>Attendance summary</Text>
-        </View>
-        <View style={styles.filterRow}>
-          <Chip label="Today" selected={range === 'today'} onPress={() => {setRange('today'); setPage(1);}} />
-          <Chip label="7 days" selected={range === 'week'} onPress={() => {setRange('week'); setPage(1);}} />
-          <Chip label="30 days" selected={range === 'month'} onPress={() => {setRange('month'); setPage(1);}} />
-          <Chip label="All" selected={range === 'all'} onPress={() => {setRange('all'); setPage(1);}} />
-        </View>
-        {query.data ? (
-          <View style={styles.statsRow}>
-            <StatCard label="Sessions" value={query.data.total} />
-            <StatCard label="Employees" value={uniqueEmployees} />
-            <StatCard label="Tracked" value={`${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60}m`} />
-            <StatCard label="Late" value={items.filter(item => item.late).length} />
-          </View>
-        ) : null}
-        <PrimaryButton title={exporting ? 'Preparing CSV…' : 'Export CSV & share'} variant="secondary" disabled={exporting || query.isLoading} onPress={exportCsv} />
-        <View style={styles.rowBetween}>
-          <Text style={styles.helperText}>{query.data ? `Page ${page} · ${query.data.total} sessions` : ''}</Text>
-          <View style={styles.rowBetween}>
-            <Pressable disabled={page <= 1} onPress={() => setPage(value => value - 1)} style={styles.pageButton}>
-              <Text style={[styles.linkText, page <= 1 && {opacity: 0.4}]}>Previous</Text>
-            </Pressable>
-            <Pressable
-              disabled={!query.data || page * query.data.page_size >= query.data.total}
-              onPress={() => setPage(value => value + 1)}
-              style={styles.pageButton}>
-              <Text style={[styles.linkText, !query.data || page * query.data.page_size >= query.data.total ? {opacity: 0.4} : null]}>Next</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
-      {query.isLoading ? (
-        <ListSkeleton rows={4} />
-      ) : query.isError ? (
-        <ErrorState message={errorMessage(query.error)} onRetry={() => query.refetch().catch(() => undefined)} />
-      ) : (
-        <FlatList
-          data={items}
-          keyExtractor={item => item.session_id}
-          contentContainerStyle={styles.listContent}
-          refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch().then(() => undefined, () => undefined)} />}
-          ListEmptyComponent={<EmptyState text="No sessions in this range." />}
-          renderItem={({item}) => (
-            <View style={styles.employeeCard}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.cardTitle}>{item.employee_name}</Text>
-                <View style={styles.rowCenter}>
-                  {item.late ? <StatusPill value="Late" tone="danger" /> : null}
-                  <StatusPill value={item.status === 'checked_in' ? 'Active' : 'Done'} tone={item.status === 'checked_in' ? 'good' : 'stale'} />
-                </View>
-              </View>
-              <Text style={styles.bodyText}>
-                {new Date(item.check_in_time).toLocaleDateString()} · {new Date(item.check_in_time).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
-                {item.check_out_time ? ` – ${new Date(item.check_out_time).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}` : ''}
-              </Text>
-              <Text style={styles.helperText}>{item.duration_minutes ?? '—'} min · {item.location_count} GPS points</Text>
-            </View>
-          )}
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+      refreshControl={(
+        <RefreshControl
+          refreshing={isLoading}
+          onRefresh={refetch}
+          tintColor={COLORS.primary}
         />
       )}
-    </View>
+    >
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Reports</Text>
+        <Text style={styles.headerSubtitle}>Attendance and team reports</Text>
+      </View>
+
+      <GradientBackground colors={GRADIENTS.primary}>
+        <View style={styles.gradientContent}>
+          <SectionHeader title="Attendance Summary" subtitle="Overview of team attendance" />
+
+          {isLoading ? (
+            <PremierCard>
+              <Text style={{padding: 20, color: COLORS.secondary}}>Loading attendance data...</Text>
+            </PremierCard>
+          ) : (
+            <PremierCard style={styles.summaryCard}>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Total Check-ins</Text>
+                <Text style={styles.summaryValue}>{attendanceData?.length || 0}</Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Active Now</Text>
+                <Text style={styles.summaryValue}>{attendanceData?.filter((a: any) => a.status === 'checked_in').length || 0}</Text>
+              </View>
+            </PremierCard>
+          )}
+
+          <SectionHeader title="Export Report" subtitle="Download attendance CSV" />
+
+          <View style={styles.exportButton}>
+            <PrimaryButton
+              title="Export CSV Report"
+              variant="secondary"
+              onPress={handleExport}
+              style={{width: '100%', marginTop: 16}}
+            />
+          </View>
+        </View>
+      </GradientBackground>
+    </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  content: {
+    padding: 24,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 32,
+  },
+  headerTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  headerSubtitle: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  gradientContent: {
+    padding: 24,
+  },
+  summaryCard: {
+    padding: 24,
+    borderRadius: radiuses.lg,
+    backgroundColor: COLORS.card,
+    ...SHADOW.card,
+    marginBottom: 24,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  summaryLabel: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  summaryValue: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  exportButton: {},
+});

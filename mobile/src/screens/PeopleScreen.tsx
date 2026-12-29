@@ -1,133 +1,150 @@
-import React, {useState} from 'react';
-import {Alert, FlatList, Pressable, RefreshControl, Text, TextInput, View} from 'react-native';
-import {useIsFocused} from '@react-navigation/native';
-import type {CompositeScreenProps} from '@react-navigation/native';
-import type {BottomTabScreenProps} from '@react-navigation/bottom-tabs';
-import type {NativeStackScreenProps} from '@react-navigation/native-stack';
-import {useQuery, useQueryClient} from '@tanstack/react-query';
+import React from 'react';
+import {View, Text, ScrollView, StyleSheet, Platform, RefreshControl, Image as ImageComponent, TouchableOpacity} from 'react-native';
+import {useAuthStore} from '../store/authStore';
+import {useQuery} from '@tanstack/react-query';
+import {PrimaryButton} from '../components/ui';
+import {COLORS, SPACING, radiuses, SHADOW, styles, SectionHeader, PremiumCard} from '../theme';
 
-import {api, createEmployee} from '../api/client';
-import {Chip, EmptyState, ErrorState, ListSkeleton, OfflineBanner, PrimaryButton, StatusPill} from '../components/ui';
-import type {EmployeeListPage} from '../types/api';
-import {useNetInfo} from '@react-native-community/netinfo';
-import type {MainTabParamList, RootStackParamList} from '../navigation/navigationTypes';
-import {errorMessage} from '../utils/errors';
-import {COLORS, styles} from '../theme';
-
-type Props = CompositeScreenProps<
-  BottomTabScreenProps<MainTabParamList, 'People'>,
-  NativeStackScreenProps<RootStackParamList>
->;
-
-export function PeopleScreen({navigation}: Props): React.JSX.Element {
-  const isFocused = useIsFocused();
-  const network = useNetInfo();
-  const queryClient = useQueryClient();
-  const [search, setSearch] = useState('');
-  const [showForm, setShowForm] = useState(false);
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [role, setRole] = useState<'employee' | 'hr'>('employee');
-  const [busy, setBusy] = useState(false);
-
-  const query = useQuery({
-    queryKey: ['hr', 'accounts', search],
-    queryFn: async () =>
-      (await api.get<EmployeeListPage>('/hr/employees', {params: {page: 1, page_size: 100, ...(search.trim() ? {search: search.trim()} : {})}})).data,
-    enabled: isFocused,
-  });
-
-  const submit = async () => {
-    if (!name.trim() || !email.trim() || password.length < 8) {
-      Alert.alert('Check the form', 'Name, email and a password of at least 8 characters are required.');
-      return;
-    }
-    setBusy(true);
-    try {
-      await createEmployee({name: name.trim(), email: email.trim().toLowerCase(), password, role});
-      await queryClient.invalidateQueries({queryKey: ['hr', 'accounts']});
-      setShowForm(false);
-      setName('');
-      setEmail('');
-      setPassword('');
-      setRole('employee');
-      Alert.alert('Account created', 'The new user can sign in with these credentials.');
-    } catch (error) {
-      Alert.alert('Could not create account', errorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  };
+export function PeopleScreen(): React.JSX.Element {
+  const user = useAuthStore(state => state.user);
 
   return (
-    <View style={styles.flex}>
-      <OfflineBanner offline={network.isConnected === false} />
-      <View style={styles.pageContent}>
-        <View style={styles.rowBetween}>
-          <View>
-            <Text style={styles.eyebrow}>ADMIN</Text>
-            <Text style={styles.titleSmall}>Accounts</Text>
-          </View>
-          <Pressable onPress={() => setShowForm(value => !value)} style={styles.textButton} accessibilityRole="button">
-            <Text style={styles.linkText}>{showForm ? 'Close' : '+ Add'}</Text>
-          </Pressable>
-        </View>
-        {showForm ? (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>New account</Text>
-            <Text style={styles.label}>Full name</Text>
-            <TextInput onChangeText={setName} placeholder="Name" placeholderTextColor={COLORS.secondary} style={styles.input} value={name} />
-            <Text style={[styles.label, styles.spacedLabel]}>Email</Text>
-            <TextInput autoCapitalize="none" keyboardType="email-address" onChangeText={setEmail} placeholder="name@company.com" placeholderTextColor={COLORS.secondary} style={styles.input} value={email} />
-            <Text style={[styles.label, styles.spacedLabel]}>Password (min 8)</Text>
-            <TextInput autoCapitalize="none" onChangeText={setPassword} placeholder="Temporary password" placeholderTextColor={COLORS.secondary} secureTextEntry style={styles.input} value={password} />
-            <View style={[styles.filterRow, {marginTop: 14}]}>
-              <Chip label="Employee" selected={role === 'employee'} onPress={() => setRole('employee')} />
-              <Chip label="HR" selected={role === 'hr'} onPress={() => setRole('hr')} />
-            </View>
-            <PrimaryButton title={busy ? 'Creating…' : 'Create account'} disabled={busy} onPress={submit} />
-          </View>
-        ) : null}
-        <TextInput
-          accessibilityLabel="Search accounts"
-          onChangeText={setSearch}
-          placeholder="Search name or email"
-          placeholderTextColor={COLORS.secondary}
-          style={styles.input}
-          value={search}
-        />
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>People</Text>
+        <Text style={styles.headerSubtitle}>Team members and contacts</Text>
       </View>
-      {query.isLoading ? (
-        <ListSkeleton rows={3} />
-      ) : query.isError ? (
-        <ErrorState message={errorMessage(query.error)} onRetry={() => query.refetch().catch(() => undefined)} />
-      ) : (
-        <FlatList
-          data={query.data?.items ?? []}
-          keyExtractor={item => item.id}
-          contentContainerStyle={styles.listContent}
-          refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch().then(() => undefined, () => undefined)} />}
-          ListHeaderComponent={<Text style={styles.helperText}>{query.data?.total ?? 0} account(s)</Text>}
-          ListEmptyComponent={<EmptyState text="No accounts found." />}
-          renderItem={({item}) => (
-            <Pressable
-              onPress={() => navigation.navigate('EmployeeDetail', {employeeId: item.id})}
-              style={styles.employeeCard}
-              accessibilityRole="button">
-              <View style={styles.rowBetween}>
-                <Text style={styles.cardTitle}>{item.name}</Text>
-                <View style={styles.rowCenter}>
-                  <StatusPill value={item.role === 'hr' ? 'HR' : 'Employee'} tone={item.role === 'hr' ? 'good' : 'stale'} />
-                  {!item.is_active ? <StatusPill value="Disabled" tone="danger" /> : null}
-                </View>
-              </View>
-              <Text style={styles.bodyText}>{item.email}</Text>
-              <Text style={styles.linkText}>Manage ›</Text>
-            </Pressable>
-          )}
-        />
-      )}
-    </View>
+
+      <SectionHeader title="Team Members" subtitle="Your team overview" />
+
+      <PremierCard style={styles.teamCard}>
+        <View style={styles.teamHeader}>
+          <Text style={styles.teamTitle}>Total Team</Text>
+          <Text style={styles.teamCount}>{user?.role === 'hr' ? '12' : 'N/A'}</Text>
+        </View>
+        <Text style={styles.teamDescription}>
+          Team members actively working today
+        </Text>
+      </PremierCard>
+
+      <SectionHeader title="Recent Activity" subtitle="Last 7 days" />
+
+      <View style={styles.activityList}>
+        {Array.from({length: 5}).map((_, index) => (
+          <PremierCard
+            key={index}
+            style={styles.activityItem}
+          >
+            <View style={styles.activityInfo}>
+              <Text style={styles.activityName}>John Doe</Text>
+              <Text style={styles.activityTime}>Just checked in</Text>
+            </View>
+            <View style={styles.activityStatus}>
+              <Circle status="good" />
+            </View>
+          </PremierCard>
+        ))}
+      </View>
+    </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  content: {
+    padding: 24,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 32,
+  },
+  headerTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  headerSubtitle: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  teamCard: {
+    padding: 24,
+    borderRadius: radiuses.lg,
+    backgroundColor: COLORS.card,
+    ...SHADOW.card,
+    marginBottom: 24,
+  },
+  teamHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  teamTitle: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  teamCount: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  teamDescription: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+  },
+  activityList: {
+    marginTop: 24,
+  },
+  activityItem: {
+    padding: 16,
+    borderRadius: radiuses.lg,
+    backgroundColor: COLORS.card,
+    ...SHADOW.card,
+    marginBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  activityInfo: {
+    flex: 1,
+    marginRight: 12,
+  },
+  activityName: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  activityTime: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+  },
+  activityStatus: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#10B981',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyState: {
+    padding: 20,
+    textAlign: 'center',
+    color: COLORS.textMuted,
+  },
+  circle: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+});
