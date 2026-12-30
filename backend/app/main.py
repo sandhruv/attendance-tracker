@@ -10,7 +10,7 @@ from slowapi.middleware import SlowAPIMiddleware
 
 from app.config import settings
 from app.database import engine
-from app.routers import attendance, auth, hr, leave
+from app.routers import attendance, auth, chat, hr, leave
 
 
 @asynccontextmanager
@@ -27,6 +27,7 @@ app.include_router(auth.router, prefix=settings.api_prefix)
 app.include_router(attendance.router, prefix=settings.api_prefix)
 app.include_router(hr.router, prefix=settings.api_prefix)
 app.include_router(leave.router, prefix=settings.api_prefix)
+app.include_router(chat.router, prefix=settings.api_prefix)
 
 
 @app.get(f"{settings.api_prefix}/health", tags=["health"])

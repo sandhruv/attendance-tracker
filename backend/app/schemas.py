@@ -280,3 +280,29 @@ class LeavePage(BaseModel):
 class LeaveReviewRequest(BaseModel):
     status: Literal["approved", "rejected"]
     note: str | None = Field(default=None, max_length=500)
+
+
+class ChatMessageCreateRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("body")
+    @classmethod
+    def body_not_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Message cannot be empty")
+        return cleaned
+
+
+class ChatMessagePublic(BaseModel):
+    id: uuid.UUID
+    sender_id: uuid.UUID
+    sender_name: str
+    sender_role: UserRole
+    body: str
+    created_at: datetime
+
+
+class ChatMessageList(BaseModel):
+    items: list[ChatMessagePublic]
+    total: int

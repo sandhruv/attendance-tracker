@@ -440,3 +440,52 @@ def test_summary_rows_include_late_field(client, hr_headers):
     assert response.status_code == 200
     for item in response.json()["items"]:
         assert isinstance(item["late"], bool)
+
+
+def test_chat_requires_authentication(client):
+    assert client.get("/api/v1/chat/messages").status_code == 401
+    assert client.post("/api/v1/chat/messages", json={"body": "Hello"}).status_code == 401
+
+
+def test_employee_and_hr_share_team_chat(client, employee_headers, hr_headers):
+    empty = client.get("/api/v1/chat/messages", headers=employee_headers)
+    assert empty.status_code == 200
+    assert empty.json() == {"items": [], "total": 0}
+
+    sent = client.post(
+        "/api/v1/chat/messages",
+        json={"body": "  Hello team  "},
+        headers=employee_headers,
+    )
+    assert sent.status_code == 201
+    created = sent.json()
+    assert created["body"] == "Hello team"
+    assert created["sender_name"] == "Employee One"
+    assert created["sender_role"] == "employee"
+    assert created["sender_id"]
+
+    reply = client.post(
+        "/api/v1/chat/messages",
+        json={"body": "Hi, welcome aboard!"},
+        headers=hr_headers,
+    )
+    assert reply.status_code == 201
+    assert reply.json()["sender_name"] == "HR User"
+    assert reply.json()["sender_role"] == "hr"
+
+    listing = client.get("/api/v1/chat/messages", headers=employee_headers)
+    assert listing.status_code == 200
+    payload = listing.json()
+    assert payload["total"] == 2
+    assert [item["body"] for item in payload["items"]] == ["Hello team", "Hi, welcome aboard!"]
+    assert [item["sender_name"] for item in payload["items"]] == ["Employee One", "HR User"]
+
+    latest = client.get("/api/v1/chat/messages", params={"limit": 1}, headers=hr_headers)
+    assert latest.status_code == 200
+    assert latest.json()["total"] == 2
+    assert [item["body"] for item in latest.json()["items"]] == ["Hi, welcome aboard!"]
+
+    blank = client.post("/api/v1/chat/messages", json={"body": "   "}, headers=employee_headers)
+    assert blank.status_code == 422
+    too_long = client.post("/api/v1/chat/messages", json={"body": "x" * 2001}, headers=employee_headers)
+    assert too_long.status_code == 422
