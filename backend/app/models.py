@@ -199,10 +199,16 @@ class ChatMessage(Base):
         CheckConstraint("length(trim(body)) > 0", name="ck_chat_message_body_not_blank"),
         Index("ix_chat_messages_created_at", "created_at"),
         Index("ix_chat_messages_sender_id", "sender_id"),
+        Index("ix_chat_messages_recipient_id", "recipient_id"),
+        Index("ix_chat_messages_direct_pair", "sender_id", "recipient_id", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     sender_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    recipient_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
     body: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
-    sender: Mapped[User] = relationship()
+    sender: Mapped[User] = relationship(foreign_keys=[sender_id])
+    recipient: Mapped[User | None] = relationship(foreign_keys=[recipient_id])

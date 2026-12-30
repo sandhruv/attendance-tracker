@@ -489,3 +489,83 @@ def test_employee_and_hr_share_team_chat(client, employee_headers, hr_headers):
     assert blank.status_code == 422
     too_long = client.post("/api/v1/chat/messages", json={"body": "x" * 2001}, headers=employee_headers)
     assert too_long.status_code == 422
+
+
+def test_direct_messages_are_private_and_listed_in_contacts(client, employee_headers, hr_headers):
+    contacts = client.get("/api/v1/chat/contacts", headers=employee_headers)
+    assert contacts.status_code == 200
+    items = contacts.json()["items"]
+    assert {item["name"] for item in items} == {"Employee Two", "HR User"}
+    hr_id = next(item["user_id"] for item in items if item["name"] == "HR User")
+    assert all(item["last_message"] is None for item in items)
+
+    sent = client.post(
+        "/api/v1/chat/messages",
+        json={"body": "  Private hello  ", "recipient_id": hr_id},
+        headers=employee_headers,
+    )
+    assert sent.status_code == 201
+    dm = sent.json()
+    assert dm["recipient_id"] == hr_id
+    assert dm["body"] == "Private hello"
+
+    team = client.post("/api/v1/chat/messages", json={"body": "Team update"}, headers=hr_headers)
+    assert team.status_code == 201
+    assert team.json()["recipient_id"] is None
+
+    employee_team = client.get("/api/v1/chat/messages", headers=employee_headers).json()
+    assert [item["body"] for item in employee_team["items"]] == ["Team update"]
+    assert employee_team["total"] == 1
+
+    hr_contacts = client.get("/api/v1/chat/contacts", headers=hr_headers).json()["items"]
+    by_name = {item["name"]: item for item in hr_contacts}
+    assert by_name["Employee One"]["last_message"] == "Private hello"
+    assert by_name["Employee One"]["last_message_sender_id"] == dm["sender_id"]
+    assert by_name["Employee Two"]["last_message"] is None
+    employee_one_id = by_name["Employee One"]["user_id"]
+
+    direct_as_hr = client.get(f"/api/v1/chat/messages/direct/{employee_one_id}", headers=hr_headers)
+    assert direct_as_hr.status_code == 200
+    assert [item["body"] for item in direct_as_hr.json()["items"]] == ["Private hello"]
+
+    reply = client.post(
+        "/api/v1/chat/messages",
+        json={"body": "Hi privately", "recipient_id": employee_one_id},
+        headers=hr_headers,
+    )
+    assert reply.status_code == 201
+    thread = client.get(f"/api/v1/chat/messages/direct/{hr_id}", headers=employee_headers).json()
+    assert [item["body"] for item in thread["items"]] == ["Private hello", "Hi privately"]
+    assert thread["total"] == 2
+
+    other_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "other@example.com", "password": "Employee-test-123!"},
+    )
+    assert other_login.status_code == 200
+    other_headers = {"Authorization": f"Bearer {other_login.json()['access_token']}"}
+    other_thread = client.get(f"/api/v1/chat/messages/direct/{hr_id}", headers=other_headers)
+    assert other_thread.status_code == 200
+    assert other_thread.json()["total"] == 0
+    other_contacts = client.get("/api/v1/chat/contacts", headers=other_headers).json()["items"]
+    assert {item["name"] for item in other_contacts} == {"Employee One", "HR User"}
+    assert all(item["last_message"] is None for item in other_contacts)
+
+    me = client.get("/api/v1/auth/me", headers=employee_headers).json()
+    self_send = client.post(
+        "/api/v1/chat/messages",
+        json={"body": "Note to self", "recipient_id": me["id"]},
+        headers=employee_headers,
+    )
+    assert self_send.status_code == 422
+    missing = client.post(
+        "/api/v1/chat/messages",
+        json={"body": "Hello?", "recipient_id": "00000000-0000-0000-0000-000000000000"},
+        headers=employee_headers,
+    )
+    assert missing.status_code == 404
+    missing_thread = client.get(
+        "/api/v1/chat/messages/direct/00000000-0000-0000-0000-000000000000",
+        headers=employee_headers,
+    )
+    assert missing_thread.status_code == 404

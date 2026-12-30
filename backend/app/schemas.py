@@ -284,6 +284,7 @@ class LeaveReviewRequest(BaseModel):
 
 class ChatMessageCreateRequest(BaseModel):
     body: str = Field(min_length=1, max_length=2000)
+    recipient_id: uuid.UUID | None = None
 
     @field_validator("body")
     @classmethod
@@ -299,6 +300,7 @@ class ChatMessagePublic(BaseModel):
     sender_id: uuid.UUID
     sender_name: str
     sender_role: UserRole
+    recipient_id: uuid.UUID | None
     body: str
     created_at: datetime
 
@@ -306,3 +308,17 @@ class ChatMessagePublic(BaseModel):
 class ChatMessageList(BaseModel):
     items: list[ChatMessagePublic]
     total: int
+
+
+class ChatContactPublic(BaseModel):
+    user_id: uuid.UUID
+    name: str
+    email: EmailStr
+    role: UserRole
+    last_message: str | None
+    last_message_at: datetime | None
+    last_message_sender_id: uuid.UUID | None
+
+
+class ChatContactList(BaseModel):
+    items: list[ChatContactPublic]
